@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VOIDCHART — Deep Range Survey</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<header id="topbar">
+  <div class="brand">VOIDCHART <span>DEEP RANGE SURVEY &middot; KESTREL REACH</span></div>
+  <div class="resources">
+    <div class="res"><span class="res-label">FUEL</span><span class="res-val" id="fuel-val">100</span><div class="bar"><div id="fuel-bar" class="bar-fill"></div></div></div>
+    <div class="res"><span class="res-label">HULL</span><span class="res-val" id="hull-val">100</span><div class="bar"><div id="hull-bar" class="bar-fill hull"></div></div></div>
+    <div class="res"><span class="res-label">HELIUM-3</span><span class="res-val" id="he3-val">0</span></div>
+    <div class="res"><span class="res-label">DATA</span><span class="res-val" id="data-val">0</span></div>
+    <div class="res"><span class="res-label">CREDITS</span><span class="res-val" id="credits-val">0</span></div>
+    <div class="res"><span class="res-label">TIME</span><span class="res-val" id="time-val">00:00</span></div>
+    <div class="res"><span class="res-label">SCORE</span><span class="res-val" id="score-val">0</span></div>
+    <div class="res"><span class="res-label">SITES</span><span class="res-val" id="sites-val">0/8</span></div>
+  </div>
+  <button id="mute-btn" type="button">SOUND: ON</button>
+</header>
+
+<aside id="objectives" class="panel">
+  <h2>EXPEDITION &mdash; SURVEY ALL 8 SITES</h2>
+  <ul id="objectives-list"></ul>
+  <p class="panel-note">Fuel is the clock: thrust burns it, scans cost 3. Mine He-3, sell it at Wayfarer-9, keep flying further out.</p>
+</aside>
+
+<aside id="log-panel" class="panel">
+  <h2>DISCOVERY LOG</h2>
+  <ul id="log-list"></ul>
+  <canvas id="minimap" width="176" height="176"></canvas>
+  <p class="panel-note">SYSTEM MAP &mdash; gold: unsurveyed &middot; green: surveyed &middot; white: your ship</p>
+</aside>
+
+<div id="bottombar">
+  <span id="action-hint">Fly to a &#9670; site &mdash; E scans, M mines, Q docks</span>
+  <span class="controls">WASD / arrows thrust &middot; Click: autopilot nav &middot; E scan &middot; M mine &middot; Q dock &middot; Space brake &middot; Wheel zoom &middot; R reset &middot; H help &middot; U sound</span>
+</div>
+
+<div id="toast"></div>
+
+<div id="banner">
+  <h2>EXPEDITION COMPLETE</h2>
+  <p>All 8 sites of Kestrel Reach surveyed. The chart is yours.</p>
+  <p class="banner-stats">SCORE <b id="banner-score">0</b> &nbsp;&middot;&nbsp; DATA <b id="banner-data">0</b> &nbsp;&middot;&nbsp; TIME <b id="banner-time">00:00</b></p>
+  <p class="banner-note">Press R to fly the expedition again.</p>
+</div>
+
+<div id="help">
+  <h2>HOW TO FLY</h2>
+  <p><b>Goal:</b> survey all 8 sites of the Kestrel Reach system &mdash; six planets, the derelict Wayfarer-9 station and the Shroud anomaly. Each survey banks DATA and raises your score.</p>
+  <p><b>Thrust:</b> WASD or arrow keys. The ship drifts &mdash; plan burns, don&rsquo;t fight inertia.</p>
+  <p><b>Autopilot:</b> click anywhere to set a nav waypoint; the ship flies there itself.</p>
+  <p><b>Scan:</b> fly within range of a &#9670; site and press E. A scan costs 3 fuel.</p>
+  <p><b>Mine:</b> hold M near asteroids or the gas giant Pyrrhos to collect helium-3.</p>
+  <p><b>Dock:</b> press Q near Wayfarer-9 to refuel, repair and sell helium-3 for credits.</p>
+  <p><b>Hazards:</b> asteroids hurt. Hull at zero means a recovery tug drags you back to the station &mdash; and costs you a quarter of your DATA.</p>
+  <p><b>Fuel:</b> thrusting burns it. Run dry and you drift. The station is the only refuel.</p>
+  <button id="help-close" type="button">CLOSE</button>
+</div>
+
+<div id="selftest"></div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
