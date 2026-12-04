@@ -1,0 +1,281 @@
+/* VOIDCHART — Deep Range Survey. HUD is DOM so its figures stay crisp
+   when a screenshot is shrunk; the world is canvas. */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #04060f;
+  font-family: ui-monospace, Menlo, Consolas, "Liberation Mono", monospace;
+  color: #dfeaf5;
+}
+
+#scene {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+#topbar {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 10px 16px;
+  background: linear-gradient(180deg, rgba(4, 8, 18, 0.92), rgba(4, 8, 18, 0.55) 78%, rgba(4, 8, 18, 0));
+  z-index: 10;
+}
+
+.brand {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  color: #7ee7ff;
+  white-space: nowrap;
+  text-shadow: 0 0 14px rgba(126, 231, 255, 0.55);
+}
+.brand span {
+  display: block;
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: 3px;
+  color: #8fa8c0;
+  text-shadow: none;
+}
+
+.resources {
+  display: flex;
+  gap: 16px;
+  margin-left: auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.res {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 52px;
+}
+.res-label {
+  font-size: 9px;
+  letter-spacing: 2px;
+  color: #8fa8c0;
+}
+.res-val {
+  font-size: 21px;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.1;
+}
+#data-val { color: #7ee7ff; }
+#credits-val { color: #ffd27d; }
+#he3-val { color: #ffb37d; }
+#score-val { color: #8fe08a; }
+
+.bar {
+  width: 64px;
+  height: 5px;
+  margin-top: 3px;
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.bar-fill {
+  height: 100%;
+  width: 100%;
+  background: #7ee7ff;
+  border-radius: 3px;
+  transition: width 0.15s linear;
+}
+.bar-fill.hull { background: #8fe08a; }
+.bar-fill.low { background: #ff5d5d; }
+
+#mute-btn {
+  background: rgba(126, 231, 255, 0.12);
+  border: 1px solid rgba(126, 231, 255, 0.4);
+  color: #7ee7ff;
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: 1px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+#mute-btn:hover { background: rgba(126, 231, 255, 0.25); }
+
+.panel {
+  position: fixed;
+  z-index: 10;
+  background: rgba(4, 10, 22, 0.78);
+  border: 1px solid rgba(126, 231, 255, 0.28);
+  border-radius: 8px;
+  padding: 12px 14px;
+  backdrop-filter: blur(2px);
+}
+.panel h2 {
+  font-size: 11px;
+  letter-spacing: 2px;
+  color: #7ee7ff;
+  margin-bottom: 8px;
+}
+.panel-note {
+  font-size: 10px;
+  line-height: 1.5;
+  color: #8fa8c0;
+  margin-top: 8px;
+}
+
+#objectives {
+  top: 74px;
+  left: 14px;
+  width: 248px;
+}
+#objectives-list, #log-list { list-style: none; }
+#objectives-list li {
+  font-size: 12px;
+  line-height: 1.35;
+  padding: 3px 0;
+  color: #ffd27d;
+}
+#objectives-list li.done { color: #8fe08a; }
+
+#log-panel {
+  top: 74px;
+  right: 14px;
+  width: 348px;
+}
+#log-list li {
+  font-size: 11.5px;
+  line-height: 1.45;
+  padding: 5px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  color: #dfeaf5;
+}
+#log-list li:last-child { border-bottom: none; }
+.log-time {
+  color: #7ee7ff;
+  font-weight: 700;
+}
+.log-planet { border-left: 3px solid #7ee7ff; padding-left: 7px; }
+.log-station { border-left: 3px solid #9fb4c8; padding-left: 7px; }
+.log-anomaly { border-left: 3px solid #dcaaFF; padding-left: 7px; }
+.log-mine { border-left: 3px solid #ffb37d; padding-left: 7px; }
+.log-hazard { border-left: 3px solid #ff5d5d; padding-left: 7px; }
+.log-empty { color: #8fa8c0; font-style: italic; }
+
+#minimap {
+  display: block;
+  margin: 10px auto 0;
+  border: 1px solid rgba(126, 231, 255, 0.3);
+  border-radius: 4px;
+}
+
+#bottombar {
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 9px 16px;
+  background: linear-gradient(0deg, rgba(4, 8, 18, 0.92), rgba(4, 8, 18, 0));
+  z-index: 10;
+  font-size: 12px;
+}
+#action-hint { color: #8fa8c0; font-weight: 700; }
+#action-hint.hot { color: #ffd27d; }
+.controls { color: #6d8296; font-size: 11px; text-align: right; }
+
+#toast {
+  position: fixed;
+  top: 84px;
+  left: 50%;
+  transform: translateX(-50%) translateY(-8px);
+  max-width: 640px;
+  padding: 10px 18px;
+  background: rgba(4, 14, 26, 0.92);
+  border: 1px solid rgba(126, 231, 255, 0.55);
+  border-radius: 6px;
+  color: #eaf6ff;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s, transform 0.25s;
+  z-index: 20;
+}
+#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+#banner {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) scale(0.96);
+  width: 520px;
+  max-width: 90vw;
+  padding: 28px 32px;
+  text-align: center;
+  background: rgba(4, 14, 26, 0.95);
+  border: 1px solid rgba(143, 224, 138, 0.7);
+  border-radius: 10px;
+  box-shadow: 0 0 60px rgba(143, 224, 138, 0.25);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s, transform 0.3s;
+  z-index: 30;
+}
+#banner.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+#banner h2 {
+  font-size: 26px;
+  letter-spacing: 4px;
+  color: #8fe08a;
+  margin-bottom: 10px;
+}
+#banner p { font-size: 13px; line-height: 1.6; color: #dfeaf5; }
+#banner .banner-stats { margin-top: 12px; font-size: 15px; }
+#banner .banner-stats b { color: #ffd27d; font-size: 20px; }
+#banner .banner-note { margin-top: 10px; color: #8fa8c0; font-size: 11px; }
+
+#help {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 560px;
+  max-width: 92vw;
+  padding: 24px 28px;
+  background: rgba(4, 12, 24, 0.97);
+  border: 1px solid rgba(126, 231, 255, 0.5);
+  border-radius: 10px;
+  z-index: 40;
+  display: none;
+}
+#help.show { display: block; }
+#help h2 {
+  font-size: 16px;
+  letter-spacing: 3px;
+  color: #7ee7ff;
+  margin-bottom: 12px;
+}
+#help p { font-size: 13px; line-height: 1.65; margin-bottom: 10px; color: #dfeaf5; }
+#help p b { color: #ffd27d; }
+#help-close {
+  margin-top: 6px;
+  background: rgba(126, 231, 255, 0.14);
+  border: 1px solid rgba(126, 231, 255, 0.5);
+  color: #7ee7ff;
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 2px;
+  padding: 8px 18px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+#selftest { display: none; }
