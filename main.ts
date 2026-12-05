@@ -1,4 +1,4 @@
-// main.ts — entrypoint for the VOIDCHART make.fun entry.
+// main.ts — entrypoint for the NOVA HARVEST make.fun entry.
 // Runs on Node 22 with the standard library only. It copies game/ and
 // screenshots/ from this repository into the output directory and writes
 // /output/dossier.json with buildDossier from vendor/makefun-game.ts.
@@ -22,7 +22,7 @@ const DOSSIER_CAPS = {
   game_path_max_bytes: 1000,
 };
 
-function copyTree(name: string): void {
+function copyTree(name) {
   const source = join(REPO_ROOT, name);
   const target = join(OUTPUT_DIR, name);
   if (!existsSync(source)) {

@@ -1,159 +1,118 @@
-// hud.js — the DOM console: resource figures, fuel/hull bars, objectives,
-// the discovery log, the minimap, toasts and the completion banner.
-// The HUD is DOM (not canvas) so its figures stay crisp when the judge's
-// contact sheet shrinks the cover screenshot.
-export function formatTime(seconds) {
-  const total = Math.floor(seconds);
-  const mm = String(Math.floor(total / 60)).padStart(2, '0');
-  const ss = String(total % 60).padStart(2, '0');
-  return `${mm}:${ss}`;
+// hud.js — the interface that fits the fiction: big chunky resource
+// figures, the sector objectives, the discovery log and the system map.
+// DOM text stays crisp when the contact sheet shrinks the cover, so the
+// numbers are large and the panels carry a strong gold border.
+import { missionObjective } from './beacons.js';
+import { SECTORS, sectorUnlocked } from './world.js';
+
+function fmtTime(s) {
+  const m = Math.floor(s / 60);
+  const sec = Math.floor(s % 60);
+  return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
 }
 
-function el(id) {
-  return document.getElementById(id);
-}
-
-export function updateHud(game) {
-  el('fuel-val').textContent = `${Math.floor(game.ship.fuel)}`;
-  el('fuel-bar').style.width = `${game.ship.fuel}%`;
-  el('fuel-bar').className = `bar-fill${game.ship.fuel < 25 ? ' low' : ''}`;
-  el('hull-val').textContent = `${Math.floor(game.ship.hull)}`;
-  el('hull-bar').style.width = `${game.ship.hull}%`;
-  el('hull-bar').className = `bar-fill hull${game.ship.hull < 30 ? ' low' : ''}`;
-  el('he3-val').textContent = `${Math.floor(game.he3)}`;
-  el('data-val').textContent = `${game.data}`;
-  el('credits-val').textContent = `${game.credits}`;
-  el('time-val').textContent = formatTime(game.elapsed);
-  el('score-val').textContent = `${game.score}`;
-  el('sites-val').textContent = `${game.surveyedCount}/${game.world.sites.length}`;
-
-  const near = game.nearestScannable;
-  const hint = el('action-hint');
-  if (game.complete) {
-    hint.textContent = 'EXPEDITION COMPLETE — press R to fly again';
-  } else if (near) {
-    hint.textContent = `IN RANGE — press E to SCAN ${near.name.toUpperCase()}`;
-    hint.classList.add('hot');
-  } else if (game.nearestMine) {
-    hint.textContent = 'IN RANGE — hold M to MINE helium-3';
-    hint.classList.add('hot');
-  } else if (game.nearestDock) {
-    hint.textContent = 'IN RANGE — press Q to DOCK at Wayfarer-9';
-    hint.classList.add('hot');
+export function refreshHud(game) {
+  const $ = (id) => document.getElementById(id);
+  $('fuel-val').textContent = Math.max(0, Math.round(game.ship.fuel));
+  $('fuel-bar').style.width = Math.max(0, game.ship.fuel) + '%';
+  $('hull-val').textContent = Math.max(0, Math.round(game.ship.hull));
+  $('hull-bar').style.width = Math.max(0, game.ship.hull) + '%';
+  $('salvage-val').textContent = game.salvage;
+  $('data-val').textContent = game.data;
+  $('credits-val').textContent = game.credits;
+  $('time-val').textContent = fmtTime(Math.max(0, game.timeLeft));
+  $('score-val').textContent = game.score.toLocaleString('en-US');
+  $('combo-val').textContent = 'x' + game.combo;
+  $('beacons-val').textContent = game.beaconsCharted + '/12';
+  $('objective-line').textContent = missionObjective(game);
+  // Combo meter: a draining bar under the combo figure.
+  const comboFrac = game.combo > 1
+    ? Math.max(0, 1 - (game.now - game.lastPodAt) / 6)
+    : 0;
+  $('combo-bar').style.width = Math.round(comboFrac * 100) + '%';
+  // Objectives: one line per sector with its beacon progress.
+  const list = $('objectives-list');
+  list.innerHTML = '';
+  for (const sector of SECTORS) {
+    const done = game.world.beacons.filter(
+      (b) => b.sector === sector.id && b.charted,
+    ).length;
+    const li = document.createElement('li');
+    const unlocked = sectorUnlocked(game, sector.id);
+    li.className = done === 4 ? 'done' : unlocked ? 'open' : 'locked';
+    li.textContent =
+      (done === 4 ? '✓ ' : unlocked ? '◆ ' : '🔒 ') +
+      sector.name + ' — ' + done + '/4 beacons' +
+      (unlocked ? '' : ' (chart 4 beacons to unlock)');
+    list.appendChild(li);
+  }
+  // Discovery log: newest first, with played-time stamps.
+  const logList = $('log-list');
+  logList.innerHTML = '';
+  for (const entry of game.log.slice(0, 4)) {
+    const li = document.createElement('li');
+    li.innerHTML = `<b>${fmtTime(entry.time)}</b> ${entry.text}`;
+    logList.appendChild(li);
+  }
+  drawMinimap(game);
+  // Action hint: the one thing to do right now.
+  const hint = $('action-hint');
+  if (game.over) {
+    hint.textContent = 'MISSION COMPLETE — press R to fly again';
+  } else if (game.ship.fuel < 20) {
+    hint.textContent = 'LOW FUEL — dock at Emberhold [Q] to refuel + sell salvage';
+  } else if (game.nextBeacon) {
+    hint.textContent = `Fly to BEACON ${game.nextBeacon.id.slice(7)} — gold ring · WASD thrust · click: autopilot`;
   } else {
-    hint.textContent = 'Fly to a ◆ site — E scans, M mines, Q docks';
-    hint.classList.remove('hot');
+    hint.textContent = 'Chart the gold beacon rings — fly through them';
   }
-}
-
-export function renderObjectives(game) {
-  const list = el('objectives-list');
-  list.innerHTML = '';
-  for (const site of game.world.sites) {
-    const li = document.createElement('li');
-    li.className = site.scanned ? 'done' : '';
-    const mark = site.scanned ? '✓' : '◆';
-    li.textContent = `${mark} ${site.name} — ${site.kind === 'station' ? 'dock & survey' : site.kind === 'anomaly' ? 'survey the anomaly' : 'survey'}`;
-    list.appendChild(li);
-  }
-}
-
-export function renderLog(game) {
-  const list = el('log-list');
-  list.innerHTML = '';
-  for (const entry of game.log.slice(0, 9)) {
-    const li = document.createElement('li');
-    li.className = `log-${entry.kind}`;
-    const time = formatTime(entry.time);
-    li.innerHTML = `<span class="log-time">${time}</span> ${entry.text}`;
-    list.appendChild(li);
-  }
-  if (game.log.length === 0) {
-    const li = document.createElement('li');
-    li.className = 'log-empty';
-    li.textContent = 'No discoveries yet — fly to a ◆ site and press E.';
-    list.appendChild(li);
-  }
-}
-
-export function showToast(text) {
-  const toast = el('toast');
-  toast.textContent = text;
-  toast.classList.add('show');
-  clearTimeout(showToast.timer);
-  showToast.timer = setTimeout(() => toast.classList.remove('show'), 3400);
-}
-
-export function showBanner(game) {
-  const banner = el('banner');
-  el('banner-score').textContent = `${game.score}`;
-  el('banner-data').textContent = `${game.data}`;
-  el('banner-time').textContent = formatTime(game.elapsed);
-  banner.classList.add('show');
-}
-
-export function hideBanner() {
-  el('banner').classList.remove('show');
 }
 
 export function drawMinimap(game) {
-  const canvas = el('minimap');
-  const ctx = canvas.getContext('2d');
-  const size = canvas.width;
-  const center = size / 2;
-  const scale = center / 4300;
-  ctx.clearRect(0, 0, size, size);
-  ctx.fillStyle = 'rgba(4,8,18,0.85)';
-  ctx.fillRect(0, 0, size, size);
-
-  // Belt ring.
-  ctx.strokeStyle = 'rgba(160,160,170,0.25)';
-  ctx.lineWidth = 3;
+  const cv = document.getElementById('minimap');
+  if (!cv) return;
+  const ctx = cv.getContext('2d');
+  const S = 176;
+  const scale = S / 11000;
+  ctx.clearRect(0, 0, S, S);
+  ctx.fillStyle = 'rgba(10,8,28,0.9)';
+  ctx.fillRect(0, 0, S, S);
+  ctx.strokeStyle = 'rgba(142,241,255,0.4)';
   ctx.beginPath();
-  ctx.arc(center, center, 3600 * scale, 0, Math.PI * 2);
+  ctx.arc(S / 2, S / 2, 14, 0, Math.PI * 2);
   ctx.stroke();
-
-  // Star.
+  const dot = (x, y) => [(x + 5500) * scale, (y + 5500) * scale];
+  // Sun.
+  const [sx, sy] = dot(game.world.sun.x, game.world.sun.y);
   ctx.fillStyle = '#ffb347';
   ctx.beginPath();
-  ctx.arc(center, center, 4, 0, Math.PI * 2);
+  ctx.arc(sx, sy, 7, 0, Math.PI * 2);
   ctx.fill();
-
-  for (const site of game.world.sites) {
-    const px = center + site.x * scale;
-    const py = center + site.y * scale;
-    if (site.kind === 'station') {
-      ctx.fillStyle = '#9fb4c8';
-      ctx.fillRect(px - 3, py - 3, 6, 6);
-    } else if (site.kind === 'anomaly') {
-      ctx.fillStyle = '#dcaaFF';
-      ctx.beginPath();
-      ctx.moveTo(px, py - 4);
-      ctx.lineTo(px + 4, py);
-      ctx.lineTo(px, py + 4);
-      ctx.lineTo(px - 4, py);
-      ctx.closePath();
-      ctx.fill();
-    } else {
-      ctx.fillStyle = site.scanned ? '#8fe08a' : '#ffd27d';
-      ctx.beginPath();
-      ctx.arc(px, py, site.scanned ? 2.5 : 3.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
+  // Planets: gold unsurveyed, green charted.
+  for (const p of game.world.planets) {
+    const [px, py] = dot(p.x, p.y);
+    ctx.fillStyle = p.charted ? '#78dc78' : '#ffd166';
+    ctx.beginPath();
+    ctx.arc(px, py, 4, 0, Math.PI * 2);
+    ctx.fill();
   }
-
-  // Ship.
-  const sx = center + game.ship.x * scale;
-  const sy = center + game.ship.y * scale;
-  ctx.save();
-  ctx.translate(sx, sy);
-  ctx.rotate(game.ship.angle);
+  // Beacons.
+  for (const b of game.world.beacons) {
+    const [bx, by] = dot(b.x, b.y);
+    ctx.fillStyle = b.charted ? '#78dc78' : '#ffd166';
+    ctx.fillRect(bx - 2, by - 2, 4, 4);
+  }
+  // Station.
+  const [tx, ty] = dot(game.world.station.x, game.world.station.y);
+  ctx.fillStyle = '#8ef1ff';
+  ctx.fillRect(tx - 3, ty - 3, 6, 6);
+  // Ship: white, always on top.
+  const [hx, hy] = dot(game.ship.x, game.ship.y);
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
-  ctx.moveTo(6, 0);
-  ctx.lineTo(-4, -4);
-  ctx.lineTo(-4, 4);
+  ctx.moveTo(hx, hy - 6);
+  ctx.lineTo(hx + 5, hy + 5);
+  ctx.lineTo(hx - 5, hy + 5);
   ctx.closePath();
   ctx.fill();
-  ctx.restore();
 }

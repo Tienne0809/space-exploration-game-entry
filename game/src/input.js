@@ -1,63 +1,50 @@
-// input.js — keyboard and mouse. WASD / arrows thrust, Space brakes, E scans,
-// M (hold) mines, click sets an autopilot waypoint, wheel zooms, R resets,
-// H toggles help, U toggles sound.
-export function createInput(canvas, camera, toWorld) {
-  const input = {
-    up: false,
-    down: false,
-    left: false,
-    right: false,
-    brake: false,
-    miningHeld: false,
-    waypoint: null,
-    scanQueued: false,
-    dockQueued: false,
-  };
+// input.js — keyboard + mouse + autopilot. Click anywhere to set a nav
+// waypoint; the skiff flies there itself. Wheel zooms the camera.
+export function makeInput(game) {
+  const keys = { up: false, down: false, left: false, right: false };
+  const canvas = document.getElementById('scene');
 
-  const KEY_MAP = {
-    KeyW: 'up', ArrowUp: 'up',
-    KeyS: 'down', ArrowDown: 'down',
-    KeyA: 'left', ArrowLeft: 'left',
-    KeyD: 'right', ArrowRight: 'right',
-    Space: 'brake',
-    KeyM: 'miningHeld',
-  };
-
-  window.addEventListener('keydown', (event) => {
-    if (event.repeat) return;
-    const mapped = KEY_MAP[event.code];
-    if (mapped) {
-      input[mapped] = true;
-      event.preventDefault();
-      return;
-    }
-    if (event.code === 'KeyE') {
-      input.scanQueued = true;
-      event.preventDefault();
-    }
-    if (event.code === 'KeyQ') {
-      input.dockQueued = true;
-      event.preventDefault();
-    }
-  });
-
-  window.addEventListener('keyup', (event) => {
-    const mapped = KEY_MAP[event.code];
-    if (mapped) input[mapped] = false;
-  });
-
-  canvas.addEventListener('pointerdown', (event) => {
+  function screenToWorld(cx, cy) {
     const rect = canvas.getBoundingClientRect();
-    const screenX = event.clientX - rect.left;
-    const screenY = event.clientY - rect.top;
-    input.waypoint = toWorld(screenX, screenY, camera);
-  });
+    const sx = cx - rect.left;
+    const sy = cy - rect.top;
+    return {
+      x: (sx - rect.width / 2) / game.camera.zoom + game.camera.x,
+      y: (sy - rect.height / 2) / game.camera.zoom + game.camera.y,
+    };
+  }
 
-  canvas.addEventListener('wheel', (event) => {
-    event.preventDefault();
-    const factor = event.deltaY > 0 ? 0.88 : 1.14;
-    camera.zoom = Math.min(2.2, Math.max(0.12, camera.zoom * factor));
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat) return;
+    const k = e.key.toLowerCase();
+    if (k === 'w' || k === 'arrowup') { keys.up = true; e.preventDefault(); }
+    else if (k === 's' || k === 'arrowdown') { keys.down = true; e.preventDefault(); }
+    else if (k === 'a' || k === 'arrowleft') { keys.left = true; e.preventDefault(); }
+    else if (k === 'd' || k === 'arrowright') { keys.right = true; e.preventDefault(); }
+    else if (k === 'q') game.tryDock();
+    else if (k === 'r') game.reset();
+    else if (k === 'h') game.toggleHelp();
+    else if (k === 'u' || k === 'm') game.toggleMute();
+    else if (k === ' ') { keys.down = true; e.preventDefault(); }
+  });
+  window.addEventListener('keyup', (e) => {
+    const k = e.key.toLowerCase();
+    if (k === 'w' || k === 'arrowup') keys.up = false;
+    else if (k === 's' || k === 'arrowdown') keys.down = false;
+    else if (k === 'a' || k === 'arrowleft') keys.left = false;
+    else if (k === 'd' || k === 'arrowright') keys.right = false;
+    else if (k === ' ') keys.down = false;
+  });
+  canvas.addEventListener('click', (e) => {
+    game.navTarget = screenToWorld(e.clientX, e.clientY);
+  });
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const factor = e.deltaY > 0 ? 0.9 : 1.1;
+    game.camera.zoom = Math.max(0.3, Math.min(1.3, game.camera.zoom * factor));
   }, { passive: false });
 
-  return input;
+  document.getElementById('mute-btn').addEventListener('click', () => game.toggleMute());
+  document.getElementById('help-close').addEventListener('click', () => game.toggleHelp());
+  return keys;
 }

@@ -1,107 +1,75 @@
-// audio.js — all sound is synthesized live with WebAudio: no audio files,
-// no network. A soft thrust hum, scan blips, mining ticks, discovery
-// chimes and a dock fanfare. Muted until the first user gesture.
-export function createAudio() {
-  const state = {
-    ctx: null,
-    muted: false,
-    humOsc: null,
-    humGain: null,
-    gestured: false,
-  };
+// audio.js — synthesized WebAudio sounds only: no audio files, no network.
+// Thrust hum, pickup blips, chart chimes, hull thuds, slingshot whoosh.
+export function makeAudio() {
+  let ctx = null;
+  let muted = false;
+  let hum = null;
 
-  function ensureContext() {
-    if (state.ctx) return state.ctx;
-    const Ctor = window.AudioContext || window.webkitAudioContext;
-    if (!Ctor) return null;
-    state.ctx = new Ctor();
-    return state.ctx;
-  }
-
-  function tone(freq, duration, type, volume, slideTo) {
-    if (state.muted) return;
-    const ctx = ensureContext();
-    if (!ctx) return;
-    if (ctx.state === 'suspended' && state.gestured) ctx.resume();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = type || 'sine';
-    osc.frequency.setValueAtTime(freq, ctx.currentTime);
-    if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, ctx.currentTime + duration);
-    gain.gain.setValueAtTime(volume || 0.08, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + duration);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + duration + 0.02);
-  }
-
-  function unlockOnGesture() {
-    state.gestured = true;
-    const ctx = ensureContext();
+  function ensure() {
+    if (!ctx) {
+      try {
+        ctx = new (window.AudioContext || window.webkitAudioContext)();
+      } catch (e) {
+        ctx = null;
+      }
+    }
     if (ctx && ctx.state === 'suspended') ctx.resume();
-    window.removeEventListener('pointerdown', unlockOnGesture);
-    window.removeEventListener('keydown', unlockOnGesture);
+    return ctx;
   }
-  window.addEventListener('pointerdown', unlockOnGesture);
-  window.addEventListener('keydown', unlockOnGesture);
+
+  function tone(freq, dur, type, vol, slideTo) {
+    const ac = ensure();
+    if (!ac || muted) return;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = type || 'sine';
+    osc.frequency.setValueAtTime(freq, ac.currentTime);
+    if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, ac.currentTime + dur);
+    gain.gain.setValueAtTime(vol || 0.12, ac.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + dur);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start();
+    osc.stop(ac.currentTime + dur);
+  }
 
   return {
-    unlock() {
-      ensureContext();
+    play(name) {
+      if (muted) return;
+      if (name === 'pickup') tone(660, 0.12, 'sine', 0.14, 990);
+      else if (name === 'combo') { tone(660, 0.1, 'sine', 0.14, 990); setTimeout(() => tone(880, 0.12, 'sine', 0.14, 1320), 70); }
+      else if (name === 'chart') { tone(523, 0.18, 'triangle', 0.16); setTimeout(() => tone(784, 0.22, 'triangle', 0.16), 110); }
+      else if (name === 'hit') tone(140, 0.25, 'sawtooth', 0.2, 60);
+      else if (name === 'slingshot') tone(300, 0.5, 'sine', 0.12, 1200);
+      else if (name === 'dock') { tone(440, 0.15, 'triangle', 0.14); setTimeout(() => tone(660, 0.2, 'triangle', 0.14), 120); }
+      else if (name === 'rescue') tone(220, 0.6, 'sawtooth', 0.12, 110);
+    },
+    setThrust(on) {
+      const ac = ensure();
+      if (!ac) return;
+      if (on && !muted && !hum) {
+        hum = ac.createOscillator();
+        const gain = ac.createGain();
+        hum.type = 'sawtooth';
+        hum.frequency.setValueAtTime(55, ac.currentTime);
+        gain.gain.setValueAtTime(0.04, ac.currentTime);
+        hum.connect(gain);
+        gain.connect(ac.destination);
+        hum.start();
+        hum._gain = gain;
+      } else if (!on && hum) {
+        try { hum.stop(); } catch (e) { /* already stopped */ }
+        hum = null;
+      }
     },
     toggleMute() {
-      state.muted = !state.muted;
-      if (state.muted) this.setThrust(0);
-      return state.muted;
-    },
-    isMuted() {
-      return state.muted;
-    },
-    setThrust(level) {
-      if (state.muted || level <= 0) {
-        if (state.humGain) state.humGain.gain.setTargetAtTime(0, state.ctx.currentTime, 0.05);
-        return;
+      muted = !muted;
+      if (muted && hum) {
+        try { hum.stop(); } catch (e) { /* already stopped */ }
+        hum = null;
       }
-      const ctx = ensureContext();
-      if (!ctx) return;
-      if (ctx.state === 'suspended' && state.gestured) ctx.resume();
-      if (!state.humOsc) {
-        state.humOsc = ctx.createOscillator();
-        state.humGain = ctx.createGain();
-        state.humOsc.type = 'sawtooth';
-        state.humOsc.frequency.value = 52;
-        state.humGain.gain.value = 0;
-        const filter = ctx.createBiquadFilter();
-        filter.type = 'lowpass';
-        filter.frequency.value = 240;
-        state.humOsc.connect(filter);
-        filter.connect(state.humGain);
-        state.humGain.connect(ctx.destination);
-        state.humOsc.start();
-      }
-      state.humGain.gain.setTargetAtTime(0.035 * level, ctx.currentTime, 0.08);
+      return muted;
     },
-    scanBlip() {
-      tone(880, 0.18, 'sine', 0.09, 1320);
-      setTimeout(() => tone(1320, 0.22, 'sine', 0.07, 1760), 90);
-    },
-    mineTick() {
-      tone(320 + Math.random() * 120, 0.07, 'triangle', 0.05);
-    },
-    dockChime() {
-      tone(523, 0.16, 'sine', 0.09);
-      setTimeout(() => tone(659, 0.16, 'sine', 0.09), 120);
-      setTimeout(() => tone(784, 0.3, 'sine', 0.1), 240);
-    },
-    discoveryChime() {
-      tone(1046, 0.2, 'sine', 0.08, 1568);
-    },
-    thunk() {
-      tone(140, 0.16, 'square', 0.1, 70);
-    },
-    failBlip() {
-      tone(220, 0.12, 'square', 0.06, 160);
-    },
+    isMuted() { return muted; },
   };
 }

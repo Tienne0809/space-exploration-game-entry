@@ -1,145 +1,189 @@
-// world.js — builds the Kestrel Reach star system: one star, six planets,
-// a derelict station, an anomaly, an asteroid belt, nebulae and starfield.
-// Planet names, colours and survey blurbs are invented for this game.
-import { mulberry32, rangeFrom } from './rng.js';
+// world.js — builds the Aurelia star system: the dying red giant, four
+// planets, Emberhold Station, the debris belt, 12 chart beacons and the
+// salvage pods. Three sectors gate progress: chart beacons to unlock the
+// next sector and reveal its hidden salvage caches.
+import { makeRng, range } from './rng.js';
 
 export const WORLD_SEED = 20261204;
-export const SYSTEM_RADIUS = 4200;
 
-function makePlanet(random, def) {
-  const craters = [];
-  const craterCount = def.kind === 'rock' ? 14 : def.kind === 'desert' ? 9 : 0;
-  for (let i = 0; i < craterCount; i++) {
-    craters.push({
-      angle: random() * Math.PI * 2,
-      dist: random() * 0.62,
-      r: rangeFrom(random, 0.05, 0.16),
-    });
-  }
-  const bands = [];
-  if (def.kind === 'gas') {
-    for (let i = 0; i < 9; i++) bands.push({ y: -0.9 + i * 0.225, w: rangeFrom(random, 0.1, 0.22), tone: random() });
-  }
-  return { ...def, craters, bands, scanned: false };
-}
+export const SECTORS = [
+  {
+    id: 'ember',
+    name: 'Ember Belt',
+    tagline: 'Debris of the old freight lanes',
+    palette: { sky: '#2a0a2e', nebula: '#ff5e3a', accent: '#ffb347' },
+    beaconsNeeded: 0,
+  },
+  {
+    id: 'frost',
+    name: 'Frost Ring',
+    tagline: 'Frozen methane, silent wrecks',
+    palette: { sky: '#06182e', nebula: '#37c8e8', accent: '#8ef1ff' },
+    beaconsNeeded: 4,
+  },
+  {
+    id: 'crown',
+    name: "Crown of Aurelia",
+    tagline: 'The star itself is dying — hurry',
+    palette: { sky: '#2e0618', nebula: '#ff3a7a', accent: '#ffd166' },
+    beaconsNeeded: 8,
+  },
+];
 
-export function createWorld() {
-  const random = mulberry32(WORLD_SEED);
-
-  const star = {
-    name: 'Solara Prime',
-    x: 0,
-    y: 0,
-    r: 250,
-    color: '#ffb347',
-    core: '#fff3c4',
-  };
-
-  const planets = [
-    makePlanet(random, {
-      id: 'veyne', name: 'Veyne', kind: 'rock',
-      x: 1480, y: -940, r: 92,
-      base: '#c65a2e', dark: '#7a2d12', light: '#f0925a',
-      dataValue: 120,
-      blurb: 'Scorched rock world. Glass deserts, iron-rich ridges, old lava tubes.',
-    }),
-    makePlanet(random, {
-      id: 'kethra', name: 'Kethra', kind: 'ocean',
-      x: -1420, y: -720, r: 132,
-      base: '#1e6fd9', dark: '#0b3a7a', light: '#7cc4ff',
-      dataValue: 180,
-      blurb: 'Ocean world. Unbroken blue seas, storm cells, a warm equatorial current.',
-    }),
-    makePlanet(random, {
-      id: 'ossian', name: 'Ossian', kind: 'desert',
-      x: -2240, y: 920, r: 112,
-      base: '#c98f4e', dark: '#8a5a24', light: '#f2c98a',
-      dataValue: 140,
-      blurb: 'Desert world. Canyon networks, dune seas, buried riverbeds.',
-    }),
-    makePlanet(random, {
-      id: 'pyrrhos', name: 'Pyrrhos', kind: 'gas',
-      x: 2140, y: 1240, r: 192,
-      base: '#d9a05b', dark: '#8a5a1e', light: '#f7d9a0',
-      dataValue: 220,
-      blurb: 'Ringed gas giant. Helium-3 rich cloud decks, a storm the size of a moon.',
-    }),
-    makePlanet(random, {
-      id: 'neravine', name: 'Neravine', kind: 'ice',
-      x: 620, y: 2460, r: 102,
-      base: '#9fd8e8', dark: '#4a7d92', light: '#eafcff',
-      dataValue: 150,
-      blurb: 'Ice world. Frozen methane lakes, pressure ridges, aurorae at the poles.',
-    }),
-    makePlanet(random, {
-      id: 'thalwick', name: 'Thalwick', kind: 'jungle',
-      x: -940, y: 2240, r: 122,
-      base: '#3f9e4d', dark: '#1d5c28', light: '#8fe08a',
-      dataValue: 160,
-      blurb: 'Jungle world. Chlorophyll seas, canopy continents, bio-luminescent reefs.',
-    }),
-  ];
-
-  const station = {
-    id: 'wayfarer9', name: 'Wayfarer-9', kind: 'station',
-    x: 60, y: -1960, r: 46,
+export const PLANETS = [
+  {
+    id: 'halcyon', name: 'HALCYON', kind: 'ringed gas giant', sector: 'ember',
+    x: -2600, y: -1500, r: 430,
+    bands: ['#2ec4b6', '#7fe7d4', '#12836f', '#b8fff1', '#0f766e'],
+    blurb: 'Ringed teal giant. Its shepherd moons hide old survey caches.',
+    dataValue: 220,
+  },
+  {
+    id: 'vermilion', name: 'VERMILION', kind: 'lava world', sector: 'ember',
+    x: 2500, y: 1000, r: 270,
+    bands: ['#ff6b35', '#c1121f', '#ffb703', '#7f1d1d', '#ff8c42'],
+    blurb: 'Lava world. Rivers of molten rock glow through the cracks.',
+    dataValue: 180,
+  },
+  {
+    id: 'glaciem', name: 'GLACIEM', kind: 'ice world', sector: 'frost',
+    x: -1100, y: 3400, r: 310,
+    bands: ['#caf0f8', '#90e0ef', '#48cae4', '#e0fbfc', '#0096c7'],
+    blurb: 'Ice world. Frozen methane lakes, aurorae at the poles.',
     dataValue: 200,
-    blurb: 'Derelict waystation. Dock here to refuel, repair and sell helium-3.',
-  };
-
-  const anomaly = {
-    id: 'shroud', name: 'The Shroud', kind: 'anomaly',
-    x: 2960, y: -420, r: 74,
+  },
+  {
+    id: 'threnody', name: 'THRENODY', kind: 'storm world', sector: 'crown',
+    x: 3800, y: -2800, r: 250,
+    bands: ['#e07a5f', '#f2cc8f', '#b5838d', '#e5989b', '#6d6875'],
+    blurb: 'Storm world. A single cyclone has raged for three centuries.',
     dataValue: 260,
-    blurb: 'Anomaly. A folded pocket of nebula that hums on every band at once.',
+  },
+];
+
+export function buildStarSystem() {
+  const rng = makeRng(WORLD_SEED);
+  const world = {
+    sun: { x: 0, y: 0, r: 880, name: 'AURELIA', kind: 'dying red giant' },
+    planets: PLANETS.map((p) => ({ ...p, charted: false, slingshotUsed: false })),
+    station: { x: 620, y: -620, r: 90, name: 'EMBERHOLD', kind: 'waystation' },
+    asteroids: [],
+    pods: [],
+    beacons: [],
+    caches: [],
+    nebulae: [],
+    stars: [],
   };
 
-  // Survey sites: every planet plus the station and the anomaly.
-  const sites = [...planets, station, anomaly];
+  // Nebula clouds: big soft colour fields so no frame is ever dead black.
+  const nebulaSpots = [
+    { x: -2600, y: -1500, r: 2600, c: 'rgba(46,196,182,0.28)' },
+    { x: 2500, y: 1000, r: 2200, c: 'rgba(255,94,58,0.30)' },
+    { x: -1100, y: 3400, r: 2400, c: 'rgba(55,200,232,0.26)' },
+    { x: 3800, y: -2800, r: 2200, c: 'rgba(255,58,122,0.28)' },
+    { x: 0, y: 0, r: 3400, c: 'rgba(255,120,40,0.20)' },
+    { x: -4200, y: 2200, r: 2000, c: 'rgba(150,80,255,0.24)' },
+    { x: 4200, y: 3200, r: 2000, c: 'rgba(255,180,60,0.18)' },
+  ];
+  for (const n of nebulaSpots) world.nebulae.push(n);
 
-  // Asteroid belt: a wide ring beyond the outer planets.
-  const asteroids = [];
-  for (let i = 0; i < 200; i++) {
-    const angle = random() * Math.PI * 2;
-    const dist = rangeFrom(random, 3350, 3850);
-    asteroids.push({
-      x: Math.cos(angle) * dist,
-      y: Math.sin(angle) * dist,
-      r: rangeFrom(random, 12, 36),
-      spin: rangeFrom(random, -0.4, 0.4),
-      angle: random() * Math.PI * 2,
-      drift: rangeFrom(random, 2, 9) * (random() < 0.5 ? -1 : 1),
-      shade: rangeFrom(random, 0.45, 0.85),
+  // Parallax starfield (screen-space, three depths).
+  for (let i = 0; i < 560; i++) {
+    world.stars.push({
+      x: rng(), y: rng(),
+      depth: 0.15 + rng() * 0.55,
+      size: 0.6 + rng() * 1.9,
+      twinkle: rng() * Math.PI * 2,
+      warm: rng() < 0.3,
     });
   }
 
-  // Nebula blobs: fixed world positions, drawn with soft radial gradients.
-  const nebulae = [
-    { x: -2600, y: -1800, r: 1500, color: '88, 60, 180' },
-    { x: 2800, y: 2200, r: 1700, color: '20, 110, 140' },
-    { x: 400, y: 3200, r: 1300, color: '160, 50, 90' },
-    { x: -3200, y: 1600, r: 1200, color: '40, 90, 170' },
-  ];
-
-  // Three parallax star layers, fixed in world space.
-  const starLayers = [0.12, 0.3, 0.55].map((parallax, layer) => {
-    const stars = [];
-    const count = [260, 190, 130][layer];
-    for (let i = 0; i < count; i++) {
-      stars.push({
-        x: rangeFrom(random, -5200, 5200),
-        y: rangeFrom(random, -5200, 5200),
-        r: rangeFrom(random, 0.6, 1.4 + layer * 0.7),
-        twinkle: rangeFrom(random, 0, Math.PI * 2),
-        warm: random() < 0.25,
+  // Tumbling asteroids: a belt ring around the sun plus clusters by planet.
+  for (let i = 0; i < 130; i++) {
+    const a = range(rng, 0, Math.PI * 2);
+    const d = range(rng, 1500, 3400);
+    world.asteroids.push({
+      x: Math.cos(a) * d, y: Math.sin(a) * d,
+      r: range(rng, 14, 46), rot: rng() * Math.PI * 2,
+      spin: range(rng, -0.5, 0.5), vx: 0, vy: 0,
+      crags: Math.floor(range(rng, 6, 10)),
+    });
+  }
+  for (const p of world.planets) {
+    for (let i = 0; i < 14; i++) {
+      const a = range(rng, 0, Math.PI * 2);
+      const d = p.r + range(rng, 140, 420);
+      world.asteroids.push({
+        x: p.x + Math.cos(a) * d, y: p.y + Math.sin(a) * d,
+        r: range(rng, 10, 30), rot: rng() * Math.PI * 2,
+        spin: range(rng, -0.6, 0.6), vx: 0, vy: 0,
+        crags: Math.floor(range(rng, 6, 9)),
       });
     }
-    return { parallax, stars };
+  }
+
+  // Salvage pods: glowing gold hexes drifting in the belt.
+  for (let i = 0; i < 44; i++) {
+    const a = range(rng, 0, Math.PI * 2);
+    const d = range(rng, 1300, 3600);
+    world.pods.push({
+      x: Math.cos(a) * d, y: Math.sin(a) * d,
+      kind: i % 7 === 0 ? 'relic' : 'pod',
+      value: i % 7 === 0 ? 150 : 50,
+      phase: rng() * Math.PI * 2,
+      taken: false,
+    });
+  }
+
+  // 12 chart beacons: 4 per sector, ringed around the sector's planets.
+  const beaconSpots = [
+    // Ember Belt
+    { x: -2150, y: -950, sector: 'ember' }, { x: -3050, y: -2050, sector: 'ember' },
+    { x: 2050, y: 550, sector: 'ember' }, { x: 2950, y: 1450, sector: 'ember' },
+    // Frost Ring
+    { x: -650, y: 2950, sector: 'frost' }, { x: -1550, y: 3850, sector: 'frost' },
+    { x: 250, y: 3750, sector: 'frost' }, { x: -1900, y: 2900, sector: 'frost' },
+    // Crown of Aurelia
+    { x: 3350, y: -2350, sector: 'crown' }, { x: 4250, y: -3250, sector: 'crown' },
+    { x: 3100, y: -3300, sector: 'crown' }, { x: 4500, y: -2200, sector: 'crown' },
+  ];
+  beaconSpots.forEach((b, i) => {
+    world.beacons.push({
+      id: `beacon-${i + 1}`, x: b.x, y: b.y, r: 110,
+      sector: b.sector, charted: false, pulse: rng() * Math.PI * 2,
+    });
   });
 
-  return { star, planets, station, anomaly, sites, asteroids, nebulae, starLayers };
+  // Hidden salvage caches: revealed when their planet is charted.
+  world.caches = [
+    { planet: 'halcyon', x: -1950, y: -2100, found: false },
+    { planet: 'vermilion', x: 3050, y: 600, found: false },
+    { planet: 'glaciem', x: -400, y: 2900, found: false },
+    { planet: 'threnody', x: 4400, y: -2800, found: false },
+  ];
+
+  return world;
 }
 
-export function siteById(world, id) {
-  return world.sites.find((site) => site.id === id);
+// The next beacon the player should fly to (nearest uncharted, unlocked).
+export function nextBeacon(game) {
+  const open = game.world.beacons.filter(
+    (b) => !b.charted && sectorUnlocked(game, b.sector),
+  );
+  if (!open.length) return null;
+  open.sort(
+    (a, b) =>
+      Math.hypot(a.x - game.ship.x, a.y - game.ship.y) -
+      Math.hypot(b.x - game.ship.x, b.y - game.ship.y),
+  );
+  return open[0];
+}
+
+export function sectorUnlocked(game, sectorId) {
+  const sector = SECTORS.find((s) => s.id === sectorId);
+  return game.beaconsCharted >= sector.beaconsNeeded;
+}
+
+export function sectorOf(game, sectorId) {
+  return SECTORS.find((s) => s.id === sectorId);
 }

@@ -1,305 +1,197 @@
-// main.js — boots VOIDCHART: wires the world, ship, input, audio, HUD and
-// renderer together, runs the game loop, and handles reset / help / sound.
-// ?shot=1..4 stages a demo state for screenshots; ?selftest=1 plays the
-// game with scripted keys and reports the result into #selftest.
-import { createWorld } from './world.js';
-import { createShip, updateShip } from './ship.js';
-import { createAudio } from './audio.js';
-import { createInput } from './input.js';
+// main.js — NOVA HARVEST game state and loop. Owns the clock (Aurelia
+// collapses in 5:00), the camera, the mission-complete banner and the
+// per-frame update: fly, salvage, chart, collide, render, HUD.
+import { buildStarSystem, nextBeacon } from './world.js';
+import { makeShip, steerShip, collideAsteroids, dockAtStation } from './pilot.js';
+import { sweepPods } from './salvage.js';
+import { sweepBeacons, registerDiscovery } from './beacons.js';
 import { drawScene } from './render.js';
-import {
-  updateHud, renderObjectives, renderLog, showToast, showBanner, hideBanner,
-  drawMinimap, formatTime,
-} from './hud.js';
-import {
-  nearestScannableSite, nearestMineTarget, fireScanPulse, mineHelium3,
-  dockAtStation, checkAsteroidCollision,
-} from './scan.js';
-import { applyShotPreset } from './staging.js';
+import { refreshHud } from './hud.js';
+import { makeAudio } from './audio.js';
+import { makeInput } from './input.js';
+import { applyShotPreset, runSelfTest } from './staging.js';
 
-const canvas = document.getElementById('scene');
-const ctx = canvas.getContext('2d');
+const MISSION_SECONDS = 300;
 
-const camera = { x: 0, y: 0, zoom: 1 };
-
-function toWorld(screenX, screenY) {
+function freshState() {
   return {
-    x: camera.x + (screenX - canvas.width / 2) / camera.zoom,
-    y: camera.y + (screenY - canvas.height / 2) / camera.zoom,
-  };
-}
-
-const input = createInput(canvas, camera, toWorld);
-
-function createGame() {
-  const game = {
-    world: createWorld(),
-    ship: createShip(),
-    audio: createAudio(),
-    input,
-    elapsed: 0,
+    world: buildStarSystem(),
+    ship: makeShip(),
+    camera: { x: 620, y: -900, zoom: 0.55 },
+    cameraOverride: null,
+    navTarget: null,
+    particles: [],
+    floaters: [],
+    scanPulses: [],
+    log: [],
+    salvage: 0,
     data: 0,
-    he3: 0,
     credits: 0,
     score: 0,
-    surveyedCount: 0,
-    log: [],
-    scanPulses: [],
-    mining: null,
-    mineLogMark: 0,
-    lastHitAt: -10,
-    complete: false,
-    cameraOverride: null,
+    combo: 1,
+    lastPodAt: -99,
+    beaconsCharted: 0,
+    elapsed: 0,
+    now: 0,
+    timeLeft: MISSION_SECONDS,
+    shake: 0,
+    over: false,
+    bannerShown: false,
     stagedShot: 0,
-    nearestScannable: null,
-    nearestMine: null,
-    nearestDock: null,
-    logDirty: true,
     suppressToast: false,
-    onDiscovery(entry) {
-      game.logDirty = true;
-      if (!game.suppressToast) showToast(entry.text);
-      game.audio.discoveryChime();
-    },
-    onScanFailed() {
-      game.audio.failBlip();
-      showToast('Nothing in scan range — fly closer to a ◆ site.');
-    },
-    onScanNoFuel() {
-      game.audio.failBlip();
-      showToast('Not enough fuel to scan — dock at Wayfarer-9 (Q).');
-    },
-    onHullHit() {
-      showToast('Hull hit! −9 HULL — the belt is not kind.');
-    },
-    onExpeditionComplete() {
-      showBanner(game);
-      game.audio.dockChime();
-    },
+    nextBeacon: null,
+    hudTimer: 0,
   };
-  return game;
 }
 
-let game = createGame();
+const game = freshState();
+game.audio = makeAudio();
+game.sfx = (name) => game.audio.play(name);
+game.keys = makeInput(game);
 
-function resizeCanvas() {
-  canvas.width = window.innerWidth;
-  canvas.height = window.innerHeight;
-}
-window.addEventListener('resize', resizeCanvas);
-resizeCanvas();
+game.addLog = (text) => {
+  game.log.unshift({ time: game.elapsed, kind: 'event', text });
+  if (game.log.length > 6) game.log.pop();
+};
 
-camera.x = game.ship.x;
-camera.y = game.ship.y;
+let toastTimer = null;
+game.showToast = (text) => {
+  if (game.suppressToast) return;
+  const el = document.getElementById('toast');
+  el.textContent = text;
+  el.classList.add('show');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+};
 
-function resetGame() {
-  const keepAudio = game.audio;
-  game = createGame();
-  game.audio = keepAudio;
-  hideBanner();
-  camera.x = game.ship.x;
-  camera.y = game.ship.y;
-  camera.zoom = 1;
-  applyShotIfRequested();
-  game.logDirty = true;
-}
+game.tryDock = () => dockAtStation(game);
 
-function applyShotIfRequested() {
-  const params = new URLSearchParams(location.search);
-  const shot = Number(params.get('shot') || 0);
-  if (shot >= 1 && shot <= 4) {
-    applyShotPreset(game, shot);
-    if (game.cameraOverride) {
-      camera.x = game.cameraOverride.x;
-      camera.y = game.cameraOverride.y;
-      camera.zoom = game.cameraOverride.zoom;
-    } else {
-      camera.x = game.ship.x;
-      camera.y = game.ship.y;
-    }
-    game.logDirty = true;
-  }
-}
-applyShotIfRequested();
-
-window.addEventListener('keydown', (event) => {
-  if (event.code === 'KeyR') resetGame();
-  if (event.code === 'KeyH') {
-    document.getElementById('help').classList.toggle('show');
-  }
-  if (event.code === 'KeyU') {
-    const muted = game.audio.toggleMute();
-    showToast(muted ? 'Sound off.' : 'Sound on.');
-  }
-});
-
-document.getElementById('help-close').addEventListener('click', () => {
-  document.getElementById('help').classList.remove('show');
-});
-document.getElementById('mute-btn').addEventListener('click', () => {
+game.toggleMute = () => {
   const muted = game.audio.toggleMute();
   document.getElementById('mute-btn').textContent = muted ? 'SOUND: OFF' : 'SOUND: ON';
-});
+};
 
-let lastTime = performance.now();
-let hudClock = 0;
-let minimapClock = 0;
+game.toggleHelp = () => {
+  document.getElementById('help').classList.toggle('show');
+};
 
-function frame(now) {
-  const dt = Math.min(0.05, (now - lastTime) / 1000);
-  lastTime = now;
-  const t = now / 1000;
+game.reset = () => {
+  const fresh = freshState();
+  for (const key of Object.keys(fresh)) game[key] = fresh[key];
+  document.getElementById('banner').classList.remove('show');
+  registerDiscovery(game, 'Cinderwing launched from Emberhold — salvage the belt before Aurelia dies.');
+};
 
-  if (!game.complete) game.elapsed += dt;
-
-  // Input actions.
-  if (input.scanQueued) {
-    input.scanQueued = false;
-    fireScanPulse(game);
-    game.logDirty = true;
-  }
-  if (input.dockQueued) {
-    input.dockQueued = false;
-    if (dockAtStation(game)) game.logDirty = true;
-    else {
-      game.audio.failBlip();
-      showToast('Too far from Wayfarer-9 to dock.');
-    }
-  }
-
-  updateShip(game.ship, input, dt);
-  game.audio.setThrust(game.ship.thrusting ? 1 : 0);
-
-  // Asteroids drift slowly around the star.
-  for (const rock of game.world.asteroids) {
-    const dist = Math.hypot(rock.x, rock.y) || 1;
-    const angle = Math.atan2(rock.y, rock.x) + (rock.drift * dt) / dist;
-    rock.x = Math.cos(angle) * dist;
-    rock.y = Math.sin(angle) * dist;
-    rock.angle += rock.spin * dt;
-  }
-
-  // Mining (hold M).
-  if (input.miningHeld && mineHelium3(game, dt)) {
-    if (game.he3 - game.mineLogMark >= 5) {
-      game.mineLogMark = Math.floor(game.he3);
-      game.log.unshift({
-        time: game.elapsed,
-        kind: 'mine',
-        text: `Mined He-3 — stockpile now ${Math.floor(game.he3)} units (sell at Wayfarer-9)`,
-      });
-      game.logDirty = true;
-    }
-  } else if (game.mining) {
-    game.mining.life -= dt;
-    if (game.mining.life <= 0) game.mining = null;
-  }
-
-  // Scan pulses decay.
-  for (let i = game.scanPulses.length - 1; i >= 0; i--) {
-    game.scanPulses[i].life -= dt;
-    if (game.scanPulses[i].life <= 0) game.scanPulses.splice(i, 1);
-  }
-
-  // Staged shots keep their signature effect alive for the screenshot.
-  if (game.stagedShot === 2 && game.scanPulses.length === 0) {
-    game.scanPulses.push({ x: 2140, y: 1240, r: 192, life: 2.4, maxLife: 2.4 });
-  }
-  if (game.stagedShot === 3) {
-    const rock = game.world.asteroids.find(
-      (r) => Math.hypot(r.x - game.ship.x, r.y - game.ship.y) < 200,
-    );
-    if (rock) game.mining = { x: rock.x, y: rock.y, kind: 'rock', life: 0.5 };
-  }
-
-  checkAsteroidCollision(game);
-
-  // Proximity state for the HUD hint.
-  game.nearestScannable = nearestScannableSite(game);
-  game.nearestMine = nearestMineTarget(game);
-  const station = game.world.station;
-  game.nearestDock = Math.hypot(station.x - game.ship.x, station.y - game.ship.y) - station.r <= 230;
-
-  // Camera follows the ship unless a shot overrode it.
+function updateCamera(dt) {
   if (game.cameraOverride) {
-    camera.x = game.cameraOverride.x;
-    camera.y = game.cameraOverride.y;
-    camera.zoom = game.cameraOverride.zoom;
-  } else {
-    camera.x += (game.ship.x - camera.x) * Math.min(1, dt * 4);
-    camera.y += (game.ship.y - camera.y) * Math.min(1, dt * 4);
+    game.camera.x = game.cameraOverride.x;
+    game.camera.y = game.cameraOverride.y;
+    game.camera.zoom = game.cameraOverride.zoom;
+    return;
   }
+  const cam = game.camera;
+  const k = Math.min(1, dt * 4);
+  cam.x += (game.ship.x + game.ship.vx * 0.25 - cam.x) * k;
+  cam.y += (game.ship.y + game.ship.vy * 0.25 - cam.y) * k;
+}
 
-  drawScene(ctx, game, camera, t, canvas.width, canvas.height);
+function endMission(reason) {
+  if (game.over) return;
+  game.over = true;
+  const timeBonus = Math.max(0, Math.floor(game.timeLeft)) * 5;
+  game.score += timeBonus;
+  const banner = document.getElementById('banner');
+  document.getElementById('banner-title').textContent =
+    game.beaconsCharted >= 12 ? 'ALL 12 BEACONS CHARTED' : 'AURELIA HAS COLLAPSED';
+  document.getElementById('banner-sub').textContent = reason;
+  document.getElementById('banner-score').textContent = game.score.toLocaleString('en-US');
+  document.getElementById('banner-data').textContent = game.data;
+  document.getElementById('banner-time').textContent =
+    `${String(Math.floor(game.elapsed / 60)).padStart(2, '0')}:${String(Math.floor(game.elapsed % 60)).padStart(2, '0')}`;
+  banner.classList.add('show');
+  registerDiscovery(game, `Mission over — ${reason} Final score ${game.score.toLocaleString('en-US')}.`);
+  game.sfx('chart');
+}
 
-  hudClock += dt;
-  if (hudClock > 0.1) {
-    hudClock = 0;
-    updateHud(game);
-    if (game.logDirty) {
-      game.logDirty = false;
-      renderObjectives(game);
-      renderLog(game);
+game.tick = (dt) => {
+  game.now += dt;
+  if (!game.over) {
+    game.elapsed += dt;
+    game.timeLeft = Math.max(0, MISSION_SECONDS - game.elapsed);
+    steerShip(game, dt, game.keys);
+    sweepPods(game);
+    sweepBeacons(game);
+    collideAsteroids(game);
+    game.audio.setThrust(game.ship.thrusting);
+    game.nextBeacon = nextBeacon(game);
+    // Staged demo states never end the mission: a screenshot preset must
+    // not be able to show the mission-over banner.
+    if (game.stagedShot > 0) {
+      game.timeLeft = Math.max(60, game.timeLeft);
+    } else if (game.timeLeft <= 0) {
+      endMission('The star is gone — but the chart you made survives.');
+    } else if (game.beaconsCharted >= 12) {
+      endMission('Every beacon charted with time to spare. The chart is yours.');
     }
   }
-  minimapClock += dt;
-  if (minimapClock > 0.15) {
-    minimapClock = 0;
-    drawMinimap(game);
+  // Decay particles, floaters and scan pulses either way.
+  for (const pt of game.particles) {
+    pt.x += pt.vx * dt;
+    pt.y += pt.vy * dt;
+    pt.life -= dt;
   }
+  game.particles = game.particles.filter((p) => p.life > 0);
+  for (const f of game.floaters) {
+    f.y -= 34 * dt;
+    f.life -= dt;
+  }
+  game.floaters = game.floaters.filter((f) => f.life > 0);
+  for (const s of game.scanPulses) s.life -= dt;
+  game.scanPulses = game.scanPulses.filter((s) => s.life > 0);
+  updateCamera(dt);
+  game.hudTimer += dt;
+  if (game.hudTimer > 0.12) {
+    game.hudTimer = 0;
+    refreshHud(game);
+  }
+};
 
+function frame(ts) {
+  const dt = Math.min(0.05, (ts - frame.last) / 1000 || 0.016);
+  frame.last = ts;
+  game.tick(dt);
+  const canvas = document.getElementById('scene');
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width;
+  const h = canvas.height;
+  drawScene(ctx, game, w, h);
+  if (!window.__shotReady) window.__shotReady = true;
   requestAnimationFrame(frame);
 }
 
-updateHud(game);
-renderObjectives(game);
-renderLog(game);
-requestAnimationFrame(frame);
+function resizeCanvas() {
+  const canvas = document.getElementById('scene');
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
 
-// ---- Self-test (?selftest=1) -------------------------------------------
-// Plays the game with scripted keys: thrust, then scan at Kethra, and
-// reports whether fuel moved, the ship moved, DATA rose and the log grew.
-(function runSelfTest() {
-  const params = new URLSearchParams(location.search);
-  if (params.get('selftest') !== '1') return;
-  window.__errors = [];
-  window.addEventListener('error', (event) => window.__errors.push(String(event.message)));
-  const out = document.getElementById('selftest');
-  setTimeout(() => {
-    const kethra = game.world.sites.find((s) => s.id === 'kethra');
-    game.ship.x = kethra.x;
-    game.ship.y = kethra.y - kethra.r - 100;
-    game.ship.vx = 0;
-    game.ship.vy = 0;
-    // Baseline AFTER the teleport, so the movement check measures real thrust.
-    const start = {
-      fuel: game.ship.fuel,
-      data: game.data,
-      log: game.log.length,
-      x: game.ship.x,
-      y: game.ship.y,
-    };
-    input.up = true;
-    setTimeout(() => {
-      input.up = false;
-      input.scanQueued = true;
-    }, 600);
-    setTimeout(() => {
-      const result = {
-        fuelDecreased: game.ship.fuel < start.fuel,
-        shipMoved: Math.hypot(game.ship.x - start.x, game.ship.y - start.y) > 5,
-        dataIncreased: game.data > start.data,
-        logGrew: game.log.length > start.log,
-        kethraSurveyed: kethra.scanned,
-        consoleErrors: window.__errors.length,
-        fuel: Math.round(game.ship.fuel),
-        data: game.data,
-        logEntries: game.log.length,
-      };
-      result.pass = result.fuelDecreased && result.shipMoved && result.dataIncreased
-        && result.logGrew && result.kethraSurveyed && result.consoleErrors === 0;
-      out.textContent = JSON.stringify(result);
-      document.title = `SELFTEST ${result.pass ? 'PASS' : 'FAIL'} ${JSON.stringify(result)}`;
-    }, 1600);
-  }, 400);
-})();
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+registerDiscovery(game, 'Cinderwing launched from Emberhold — salvage the belt before Aurelia dies.');
+refreshHud(game);
+
+const params = new URLSearchParams(window.location.search);
+const shot = parseInt(params.get('shot') || '0', 10);
+if (shot >= 1 && shot <= 4) {
+  applyShotPreset(game, shot);
+  refreshHud(game);
+}
+if (params.get('selftest') === '1') {
+  runSelfTest(game);
+  const canvas = document.getElementById('scene');
+  drawScene(canvas.getContext('2d'), game, canvas.width, canvas.height);
+} else {
+  frame.last = performance.now();
+  requestAnimationFrame(frame);
+}
